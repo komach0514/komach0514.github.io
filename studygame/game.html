@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>共テ・デイリーミッション（軽量版）</title>
+    <style>
+        body { font-family: sans-serif; text-align: center; background: #f0f2f5; padding: 20px; color: #333; }
+        .card { background: white; max-width: 500px; margin: 0 auto; padding: 20px; border-radius: 15px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+        .progress-bar { display: flex; justify-content: space-around; margin: 15px 0; font-size: 14px; }
+        .step { padding: 5px 10px; border-radius: 20px; background: #e0e0e0; }
+        .step.active { background: #ffc107; font-weight: bold; }
+        .step.clear { background: #28a745; color: white; }
+        button { display: block; width: 100%; margin: 12px 0; padding: 14px; font-size: 16px; border: none; border-radius: 8px; background: #007bff; color: white; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        .success { color: #28a745; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>📚 共テ・デイリーミッション</h2>
+    <div id="streak-info">🔥 連続クリア: 0日</div>
+    <div class="progress-bar" id="progress-bar">
+        </div>
+    <hr>
+    <div id="game-area">読み込み中...</div>
+</div>
+
+<script>
+// ==========================================
+// 状態管理
+// ==========================================
+let todaysQuestions = []; // 今日の3問が入る配列
+let currentStage = 0;
+let streak = parseInt(localStorage.getItem('lt_streak')) || 0;
+const lastPlayed = localStorage.getItem('lt_lastPlayed');
+const todayStr = new Date().toLocaleDateString();
+
+const gameArea = document.getElementById('game-area');
+const streakInfo = document.getElementById('streak-info');
+const progressBar = document.getElementById('progress-bar');
+
+streakInfo.innerText = `🔥 連続クリア: ${streak}日`;
+
+// ==========================================
+// 初期化：外部の問題データを読み込む（非同期処理）
+// ==========================================
+async function initGame() {
+    try {
+        // questions.json からデータを取得（ここが軽さの秘密！）
+        const response = await fetch('questions.json');
+        const data = await response.bind ? response.json() : await response.json();
+        
+        // 日付ベースのインデックスを計算
+        const totalDays = Math.floor(new Date().getTime() / (1000 * 60 * 60 * 24));
+
+        // 各教科から「今日の1問」をピックアップ
+        todaysQuestions = data.map(subjectData => {
+            const index = totalDays % subjectData.questions.length; // 問題数で割った余り
+            return {
+                subject: subjectData.subject,
+                ...subjectData.questions[index]
+            };
+        });
+
+        // 進行状況バーの生成
+        progressBar.innerHTML = todaysQuestions.map((q, i) => `<span id="step-${i}" class="step">${i+1}. ${q.subject}</span>`).join('');
+
+        // ログインチェック
+        if (lastPlayed === todayStr) {
+            showMissionComplete();
+        } else {
+            loadStage();
+        }
+    } catch (error) {
+        gameArea.innerHTML = `<p style="color:red;">データの読み込みに失敗しました。<br>ローカルサーバー等で実行してください。</p>`;
+    }
+}
+
+// ==========================================
+// ゲーム進行ロジック
+// ==========================================
+function loadStage() {
+    for (let i = 0; i < todaysQuestions.length; i++) {
+        const stepEl = document.getElementById(`step-${i}`);
+        stepEl.className = "step";
+        if (i < currentStage) stepEl.classList.add('clear');
+        if (i === currentStage) stepEl.classList.add('active');
+    }
+
+    const q = todaysQuestions[currentStage];
+    let html = `<p><strong>【第 ${currentStage + 1} 問：${q.subject}】</strong></p>`;
+    html += `<p>${q.q}</p>`;
+    
+    q.c.forEach((choice, index) => {
+        html += `<button onclick="submitAnswer(${index})">${choice}</button>`;
+    });
+    
+    gameArea.innerHTML = html;
+}
+
+function submitAnswer(selectedIndex) {
+    const q = todaysQuestions[currentStage];
+    if (selectedIndex === q.a) {
+        currentStage++;
+        if (currentStage >= todaysQuestions.length) {
+            handleMissionClear();
+        } else {
+            alert("⭕ 正解！次の教科へ！");
+            loadStage();
+        }
+    } else {
+        alert("❌ 残念！もう一度考えてみよう。");
+    }
+}
+
+function handleMissionClear() {
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yesterdayStr = yesterday.toLocaleDateString();
+
+    if (lastPlayed === yesterdayStr) {
+        streak++;
+    } else if (lastPlayed !== todayStr) {
+        streak = 1;
+    }
+
+    localStorage.setItem('lt_streak', streak);
+    localStorage.setItem('lt_lastPlayed', todayStr);
+    
+    streakInfo.innerText = `🔥 連続クリア: ${streak}日`;
+    showMissionComplete();
+}
+
+function showMissionComplete() {
+    todaysQuestions.forEach((_, i) => {
+        document.getElementById(`step-${i}`).className = "step clear";
+    });
+    gameArea.innerHTML = `
+        <h3 class="success">🎉 ミッション完了！</h3>
+        <p>今日の問題はすべて正解です！<br>また明日挑戦しましょう！</p>
+    `;
+}
+
+// ゲームスタート
+initGame();
+</script>
+
+</body>
+</html>
